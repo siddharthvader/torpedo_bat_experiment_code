@@ -1,0 +1,180 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{siunitx}
+\usepackage[hypertexnames=false]{hyperref}
+\usepackage{graphicx}
+\usepackage{float}
+\title{Torpedo-Style Bat Mass Redistribution: \\
+A Statcast-Calibrated Simulation of Exit Velocity and HR Proxy Effects}
+\author{Siddharth Ramakrishnan\\
+\texttt{siddharth.r.ramakrishnan@gmail.com}}
+\date{February 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We evaluate whether ``torpedo'' bats---defined here as a localized mass bulge positioned at a hitter's contact hotspot---produce meaningful gains in exit velocity (EV) or home-run (HR) probability proxies while respecting MLB-legal wood-bat constraints. Using 2025 Statcast swings for three MLB hitters (Rafael Devers, Willy Adames, Jung Hoo Lee), we infer each player's contact hotspot, simulate bat inertia, swing speed, and ball--bat collision outcomes, and quantify EV distributions under mass-preserving and +2 oz mass-allowing designs. We report bootstrap confidence intervals and sensitivity sweeps over key physics parameters. Across all players, torpedo designs increase mean EV by about 0.1 mph when mass is preserved and by about 0.8 mph when +2 oz is allowed, with P90 EV gains around 0.1--0.2 mph and about 1.0 mph respectively. HR-proxy gains remain indistinguishable from zero in all conditions. These results suggest that hotspot-centered mass redistribution alone is unlikely to materially affect HR outcomes under the modeled assumptions.
+\end{abstract}
+
+\section*{Executive Summary}
+We test whether ``torpedo'' bats---local barrel bulges aligned with a hitter's contact hotspot---meaningfully boost exit velocity or HR outcomes. Using 2025 Statcast data and a lightweight physics model, we find:
+\begin{itemize}
+\item Mass-preserving torpedo designs yield very small EV gains (about 0.1 mph), including the top-10\% EV tail (P90).
+\item Allowing +2 oz total mass increases EV by about 0.8 mph and P90 EV by about 1.0 mph, but HR-proxy gains remain effectively zero.
+\item Bootstrap confidence intervals and sensitivity sweeps confirm these small effects are robust to reasonable parameter variations.
+\end{itemize}
+The results support a cautious claim: hotspot-centered mass redistribution alone is not a large lever for EV or HR outcomes in this model.
+
+\section{Problem Statement}
+Recent interest in ``torpedo'' bats raises a specific question: if a bat's mass distribution is shifted toward the player's typical contact location, does exit velocity (EV) and HR probability meaningfully increase? This study focuses on a controlled, reproducible test of that hypothesis under MLB-legal wood-bat constraints (one-piece wood; maximum diameter 2.61 inches; fixed baseline length and general geometry).
+
+\section{Data}
+We use 2025 Statcast batter data via \texttt{pybaseball} for Rafael Devers, Willy Adames, and Jung Hoo Lee. We retain all swings (by Statcast ``description'') to estimate contact rates and all batted-ball events with recorded bat speed, pitch speed, and launch speed to infer contact hotspots. Pitch speeds are sampled from each player's Statcast pitch-speed distribution.
+
+\section{Prior Work}
+Prior work on bat--ball collision physics has quantified how spin and launch outcomes depend on oblique impact mechanics and tangential compliance, providing empirical grounding for simplified collision kernels used in simulation studies \cite{cross2006, kensrud2017}. 
+On the bat-performance side, field and lab studies have linked performance to the ball--bat coefficient of restitution (BBCOR) and shown that bat rotational velocity varies inversely with the bat's moment of inertia about the knob, motivating MOI-based swing-speed surrogates \cite{nathan2011}. 
+Biomechanics work has further characterized how bat swing speed changes with MOI in batting-cage experiments and how hitters generate forces and moments throughout the swing, supporting the use of simplified swing models that emphasize MOI and late-swing torque generation \cite{crisco2014, crisco2018}. 
+Together these studies establish the empirical and physical context for evaluating whether localized mass redistribution (``torpedo'' designs) can produce meaningful EV gains.
+
+\section{Methods}
+\subsection{Bat Geometry and Torpedo Perturbation}
+The baseline bat is a 33.5-inch one-piece wood bat with a 12.5-inch barrel, 8.5-inch taper, 0.6-inch knob, and standard handle and barrel radii. A torpedo design adds a Gaussian bulge to the barrel radius:
+\begin{equation}
+ r(x) = r_0(x) + a\exp\left(-\tfrac{1}{2}\left(\tfrac{x-c}{w}\right)^2\right),
+\end{equation}
+where $c$ is the contact hotspot (inches from barrel end), $w$ is bulge width, and $a$ is bulge amplitude. We set $w=2$ inches and $a=0.06$ inches (radius), clamped to the MLB diameter limit.
+
+Two mass modes are evaluated:
+\begin{itemize}
+\item \textbf{Preserve mass:} density scaled so total mass equals baseline.
+\item \textbf{+2 oz:} density scaled so total mass is at most baseline +2 oz.
+\end{itemize}
+
+\subsection{Inertial Properties}
+We compute mass, balance point, and MOI about a 6-inch pivot using a discretized radial profile of the bat. The effective mass at impact is:
+\begin{equation}
+ m_{\text{eff}}(x) = \left(\frac{1}{m_{\text{bat}}} + \frac{x^2}{I_{\text{pivot}}}\right)^{-1}.
+\end{equation}
+
+\subsection{Swing-Speed Surrogate}
+Bat speed is modeled as a power-law function of MOI:
+\begin{equation}
+ v_{\text{bat}} = v_{\text{ref}}\left(\frac{I_{\text{ref}}}{I_{\text{pivot}}}\right)^{\beta},
+\end{equation}
+where $v_{\text{ref}}$ is each player's mean Statcast bat speed, $I_{\text{ref}}$ is baseline MOI, and $\beta=0.18$ (sensitivity swept in [0.14, 0.22]).
+
+\subsection{Collision Kernel and EV}
+We use a 1D collision with an effective coefficient of restitution (COR) and penalties for off-center impacts. Exit velocity is:
+\begin{equation}
+ v_{\text{out}} = \frac{m_b - e m_{\text{eff}}}{m_b + m_{\text{eff}}}u_{\text{ball}} + \frac{(1+e)m_{\text{eff}}}{m_b + m_{\text{eff}}}u_{\text{bat}},
+\end{equation}
+with $e$ scaled by axial and off-center Gaussian penalties. We treat the 90th percentile of the EV distribution (P90) as ``top 10\% EV scenarios.''
+
+\subsection{Contact Model}
+We calibrate radial miss variance from observed contact rate using:
+\begin{equation}
+ p_{\text{contact}} = \operatorname{erf}\left(\frac{r_{\text{eff}}}{\sqrt{2}\sigma_{\text{miss}}}\right).
+\end{equation}
+
+\subsection{Hotspot Inference}
+For batted-ball events, we infer contact location by inverting the effective mass using measured pitch speed, bat speed, and launch speed. The hotspot is the mean of inferred impact locations (inches from barrel end), with its spread estimated by the sample standard deviation.
+
+\subsection{HR Proxy}
+We estimate a smooth HR proxy using a logistic EV term and a Gaussian launch-angle term. ``Good launch angles'' are defined as the top 20\% of simulated launch-angle outcomes.
+
+\subsection{Bootstrap and Sensitivity Analyses}
+We bootstrap swings and batted balls to estimate uncertainty in hotspot inference, bat-speed calibration, and launch-angle parameters. We also sweep COR (0.49 to 0.55), the swing-speed exponent $\beta$ (0.14 to 0.22), and impact spread ($\pm20\%$).
+
+\section{Results}
+\subsection{Torpedo vs Baseline (Bootstrap CIs)}
+Table~\ref{tab:boot} shows the bootstrap median and 95\% CI for torpedo vs baseline EV changes. In mass-preserving mode, mean EV gains are about 0.1 mph and P90 gains are about 0.1--0.2 mph. In +2 oz mode, gains rise to about 0.8 mph (mean) and about 1.0 mph (P90). HR proxy changes remain effectively zero.
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llccc}
+\toprule
+Player & Mode & $\Delta$EV mean (mph) & $\Delta$EV P90 (mph) & $\Delta$HR-proxy (pp) \\
+\midrule
+Rafael Devers & Preserve mass & 0.11 [0.10, 0.12] & 0.13 [0.09, 0.17] & 0.000 [0.000, 0.000] \\
+Rafael Devers & +2 oz & 0.81 [0.79, 0.83] & 1.01 [0.90, 1.10] & 0.000 [0.000, 0.000] \\
+Willy Adames & Preserve mass & 0.12 [0.11, 0.13] & 0.15 [0.11, 0.19] & 0.000 [0.000, 0.000] \\
+Willy Adames & +2 oz & 0.82 [0.80, 0.84] & 1.01 [0.92, 1.13] & 0.000 [0.000, 0.000] \\
+Jung Hoo Lee & Preserve mass & 0.09 [0.07, 0.10] & 0.11 [0.09, 0.14] & 0.000 [0.000, 0.000] \\
+Jung Hoo Lee & +2 oz & 0.78 [0.76, 0.80] & 0.97 [0.88, 1.07] & 0.000 [0.000, 0.000] \\
+\bottomrule
+\end{tabular}
+\caption{Torpedo vs baseline: bootstrap median and 95\% CI. HR-proxy is reported in percentage points (pp).}
+\label{tab:boot}
+\end{table}
+
+\subsection{Sensitivity Sweep}
+Table~\ref{tab:sens} summarizes ranges across COR, swing-speed exponent, and impact spread. The effect sizes remain small and do not produce HR-proxy lift.
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llccc}
+\toprule
+Player & Mode & $\Delta$EV mean range (mph) & $\Delta$EV P90 range (mph) & $\Delta$HR-proxy range (pp) \\
+\midrule
+Rafael Devers & Preserve mass & [0.09, 0.14] & [0.08, 0.18] & [0.000, 0.000] \\
+Rafael Devers & +2 oz & [0.70, 0.93] & [0.82, 1.16] & [0.000, 0.000] \\
+Willy Adames & Preserve mass & [0.09, 0.15] & [0.10, 0.19] & [0.000, 0.000] \\
+Willy Adames & +2 oz & [0.72, 0.94] & [0.86, 1.20] & [0.000, 0.000] \\
+Jung Hoo Lee & Preserve mass & [0.07, 0.11] & [0.07, 0.14] & [0.000, 0.000] \\
+Jung Hoo Lee & +2 oz & [0.68, 0.88] & [0.78, 1.12] & [0.000, 0.000] \\
+\bottomrule
+\end{tabular}
+\caption{Sensitivity ranges for torpedo vs baseline effects.}
+\label{tab:sens}
+\end{table}
+
+\subsection{Best-Case Bulge Sweep (Upper Bound)}
+We also sweep a small grid of bulge centers, widths, and amplitudes. The best designs produce modest EV gains (Table~\ref{tab:best}), suggesting limited upside even when optimizing bulge placement.
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llcccc}
+\toprule
+Player & Mode & $\Delta$EV mean & $\Delta$EV P90 & $\Delta$EV P10 & $\Delta$Contact (pp) \\
+\midrule
+Rafael Devers & Preserve mass & 0.18 & 0.22 & 0.17 & 0.52 \\
+Rafael Devers & +2 oz & 0.87 & 1.09 & 0.85 & 0.52 \\
+Willy Adames & Preserve mass & 0.19 & 0.27 & 0.19 & 0.51 \\
+Willy Adames & +2 oz & 0.88 & 1.07 & 0.87 & 0.51 \\
+Jung Hoo Lee & Preserve mass & 0.16 & 0.20 & 0.17 & 0.39 \\
+Jung Hoo Lee & +2 oz & 0.84 & 1.06 & 0.74 & 0.39 \\
+\bottomrule
+\end{tabular}
+\caption{Best design from a small bulge grid (upper bound on effect size).}
+\label{tab:best}
+\end{table}
+
+\section{Conclusion and Takeaways}
+Across three hitters and multiple robustness checks, hotspot-centered mass redistribution produces only modest EV gains and no detectable HR-proxy improvement. The results support a conservative claim: under a simplified but Statcast-calibrated model, torpedo-style bats are not a large lever for HR outcomes. If meaningful performance gains exist, they likely require mechanisms beyond mass redistribution alone (e.g., swing-path changes, grip mechanics, or non-trivial contact-physics effects).
+
+\section*{Reproducibility}
+All simulations are reproducible via the repository script:\
+\texttt{torpedo\_experiment/run\_torpedo.py} with outputs stored under \texttt{outputs/torpedo\_hotspot\_ci}. The analysis uses 2025 Statcast data accessed through \texttt{pybaseball}.
+
+\section*{Limitations}
+This work uses a simplified collision model, ignores bat flex and detailed ball-bat contact physics, and approximates launch angles via a swing-plane surrogate. While uncertainty analyses are included, the results should be interpreted as model-dependent and not definitive experimental proof.
+
+\begin{thebibliography}{99}
+\bibitem{cross2006} R.~Cross and A.~M.~Nathan, ``Scattering of a baseball by a bat,'' \emph{American Journal of Physics}, vol.~74, no.~10, pp.~896--904, 2006. DOI: 10.1119/1.2209246.
+\bibitem{kensrud2017} J.~R.~Kensrud, A.~M.~Nathan, and L.~V.~Smith, ``Oblique collisions of baseballs and softballs with a bat,'' \emph{American Journal of Physics}, vol.~85, no.~7, pp.~503--509, 2017. DOI: 10.1119/1.4982793.
+\bibitem{nathan2011} A.~M.~Nathan, J.~J.~Crisco, R.~M.~Greenwald, D.~A.~Russell, and L.~V.~Smith, ``A comparative study of baseball bat performance,'' \emph{Sports Engineering}, vol.~13, no.~4, pp.~153--162, 2011. DOI: 10.1007/s12283-011-0065-4.
+\bibitem{crisco2014} J.~J.~Crisco, M.~J.~Rainbow, J.~B.~Schwartz, and B.~J.~Wilcox, ``Batting cage performance of wood and nonwood youth baseball bats,'' \emph{Journal of Applied Biomechanics}, vol.~30, no.~2, pp.~237--243, 2014. DOI: 10.1123/jab.2012-0178.
+\bibitem{crisco2018} J.~J.~Crisco, N.~J.~Osvalds, and M.~J.~Rainbow, ``The Kinetics of Swinging a Baseball Bat,'' \emph{Journal of Applied Biomechanics}, vol.~34, no.~5, pp.~386--391, 2018. DOI: 10.1123/jab.2017-0337.
+\end{thebibliography}
+
+\end{document}
