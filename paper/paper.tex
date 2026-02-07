@@ -32,7 +32,19 @@ The results support a cautious claim: hotspot-centered mass redistribution alone
 Recent interest in ``torpedo'' bats raises a specific question: if a bat's mass distribution is shifted toward the player's typical contact location, does exit velocity (EV) and HR probability meaningfully increase? This study focuses on a controlled, reproducible test of that hypothesis under MLB-legal wood-bat constraints (one-piece wood; maximum diameter 2.61 inches; fixed baseline length and general geometry).
 
 \section{Data}
-We use 2025 Statcast batter data via \texttt{pybaseball} for Rafael Devers, Willy Adames, and Jung Hoo Lee. We retain all swings (by Statcast ``description'') to estimate contact rates and all batted-ball events with recorded bat speed, pitch speed, and launch speed to infer contact hotspots. Pitch speeds are sampled from each player's Statcast pitch-speed distribution.
+We use 2025 Statcast batter data accessed via \texttt{pybaseball} for three MLB hitters: Rafael Devers, Willy Adames, and Jung Hoo Lee. For each player, we query all pitch-level data from March 1 through November 30, 2025, covering the full regular season and postseason.
+
+\subsection{Swing Selection}
+From each player's full pitch log, we retain only swing events based on Statcast's \texttt{description} field. Specifically, we include: swinging strikes (\texttt{swinging\_strike}, \texttt{swinging\_strike\_blocked}), foul balls (\texttt{foul}, \texttt{foul\_tip}, \texttt{foul\_bunt}, \texttt{foul\_pitchout}), and balls put in play (\texttt{hit\_into\_play}, \texttt{hit\_into\_play\_no\_out}, \texttt{hit\_into\_play\_score}, and equivalent legacy codes). Called strikes, balls, and hit-by-pitches are excluded since they do not represent swing attempts. Contact rate is computed as the fraction of swings resulting in foul or in-play outcomes.
+
+\subsection{Bat Speed and Launch Angle}
+Bat speed is taken from Statcast's \texttt{bat\_speed} field, which became available league-wide in 2024. We compute each player's mean and standard deviation from all swing events with non-null bat speed values. For launch angle, we use batted-ball events (those with non-null \texttt{launch\_speed}) and compute mean and standard deviation from the \texttt{launch\_angle} field, clamping the standard deviation to [3, 15] degrees to avoid extreme values from small samples.
+
+\subsection{Pitch Speed Distribution}
+Rather than assume a fixed pitch speed, we sample from each player's empirical pitch-speed distribution. Specifically, we retain all \texttt{release\_speed} values from the player's swing events, giving a distribution that reflects the pitches each hitter actually faced (and chose to swing at) during the season.
+
+\subsection{Hotspot Inference}
+To infer each player's contact hotspot, we use batted-ball events that have all three required fields: \texttt{launch\_speed}, \texttt{release\_speed}, and \texttt{bat\_speed}. For each such event, we invert the collision equation to estimate where on the barrel contact occurred (see Section~\ref{sec:hotspot}). Events yielding physically implausible impact locations (outside the barrel region) are discarded. If fewer than 50 valid inferred impacts remain, we fall back to a default hotspot of 5 inches from the barrel end with 1.5-inch spread.
 
 \section{Prior Work}
 Prior work on bat--ball collision physics has quantified how spin and launch outcomes depend on oblique impact mechanics and tangential compliance, providing empirical grounding for simplified collision kernels used in simulation studies \cite{cross2006, kensrud2017}. 
@@ -41,6 +53,18 @@ Biomechanics work has further characterized how bat swing speed changes with MOI
 Together these studies establish the empirical and physical context for evaluating whether localized mass redistribution (``torpedo'' designs) can produce meaningful EV gains.
 
 \section{Methods}
+
+\subsection{Overview}
+Our simulation proceeds in five stages for each player:
+\begin{enumerate}
+\item \textbf{Calibration:} We infer the player's contact hotspot from their Statcast batted-ball data by inverting the collision equation to estimate where on the barrel each batted ball was struck. We also extract the player's bat speed distribution, pitch speed distribution, and launch angle characteristics.
+\item \textbf{Bat design:} We construct a baseline bat geometry and a torpedo variant with a Gaussian bulge centered at the inferred hotspot. For each design, we compute inertial properties (mass, balance point, MOI) and predict swing speed from MOI.
+\item \textbf{Monte Carlo simulation:} We simulate thousands of swing attempts by sampling pitch speeds from the player's distribution, sampling impact locations from a Gaussian centered at the hotspot, and computing exit velocity for each collision. We also simulate contact probability based on radial miss distance.
+\item \textbf{Metrics:} From each simulation run, we compute mean EV, P90 EV (90th percentile), and an HR proxy that combines EV with launch angle quality.
+\item \textbf{Comparison:} We compare torpedo vs.\ baseline designs under two mass constraints (preserve mass, +2 oz allowed) and report the difference in metrics.
+\end{enumerate}
+To quantify uncertainty, we bootstrap the Statcast data (resampling swings and batted balls) and repeat the full pipeline 200 times. We also run sensitivity sweeps over key physics parameters. The following subsections detail each component.
+
 \subsection{Bat Geometry and Torpedo Perturbation}
 The baseline bat is a 33.5-inch one-piece wood bat with a 12.5-inch barrel, 8.5-inch taper, 0.6-inch knob, and standard handle and barrel radii. A torpedo design adds a Gaussian bulge to the barrel radius:
 \begin{equation}
@@ -68,30 +92,34 @@ Bat speed is modeled as a power-law function of MOI:
 where $v_{\text{ref}}$ is each player's mean Statcast bat speed, $I_{\text{ref}}$ is baseline MOI, and $\beta=0.18$ (sensitivity swept in [0.14, 0.22]).
 
 \subsection{Collision Kernel and EV}
-We use a 1D collision with an effective coefficient of restitution (COR) and penalties for off-center impacts. Exit velocity is:
+For each simulated swing, we sample a pitch speed from the player's distribution and an impact location from a Gaussian centered at the hotspot. We then compute exit velocity using a 1D collision model with an effective coefficient of restitution (COR) and penalties for off-center impacts:
 \begin{equation}
  v_{\text{out}} = \frac{m_b - e m_{\text{eff}}}{m_b + m_{\text{eff}}}u_{\text{ball}} + \frac{(1+e)m_{\text{eff}}}{m_b + m_{\text{eff}}}u_{\text{bat}},
 \end{equation}
-with $e$ scaled by axial and off-center Gaussian penalties. We treat the 90th percentile of the EV distribution (P90) as ``top 10\% EV scenarios.''
+where $m_b$ is ball mass (5 oz), $u_{\text{ball}}$ and $u_{\text{bat}}$ are incoming ball and bat velocities, and $e$ is COR scaled by Gaussian penalties for axial distance from the sweet spot and radial off-center distance. We run 8,000 simulated swings per design and compute mean EV, P10 (10th percentile), and P90 (90th percentile, representing ``top 10\% EV scenarios'').
 
 \subsection{Contact Model}
-We calibrate radial miss variance from observed contact rate using:
+Not every swing results in contact. We model contact probability as a function of radial miss distance: the hitter aims for the ball's center, but the actual bat-ball alignment varies. Given the bat's effective radius $r_{\text{eff}}$ (barrel radius plus ball radius) at the impact location, we compute contact probability as:
 \begin{equation}
- p_{\text{contact}} = \operatorname{erf}\left(\frac{r_{\text{eff}}}{\sqrt{2}\sigma_{\text{miss}}}\right).
+ p_{\text{contact}} = \operatorname{erf}\left(\frac{r_{\text{eff}}}{\sqrt{2}\sigma_{\text{miss}}}\right),
 \end{equation}
+where $\sigma_{\text{miss}}$ is calibrated to match each player's observed contact rate. This allows the simulation to credit torpedo designs that increase barrel diameter (and thus $r_{\text{eff}}$) at the hotspot.
 
 \subsection{Hotspot Inference}
-For batted-ball events, we infer contact location by inverting the effective mass using measured pitch speed, bat speed, and launch speed. The hotspot is the mean of inferred impact locations (inches from barrel end), with its spread estimated by the sample standard deviation.
+\label{sec:hotspot}
+For batted-ball events, we infer contact location by inverting the effective mass equation. Given observed pitch speed $v_{\text{pitch}}$, bat speed $v_{\text{bat}}$, and exit velocity $v_{\text{out}}$, we solve for the effective mass $m_{\text{eff}}$ that satisfies the collision equation, then invert Equation~(2) to find the impact location $x$. Events yielding non-physical solutions (negative effective mass or impact locations outside the barrel) are discarded. The hotspot is the mean of valid inferred impact locations (inches from barrel end), with its spread estimated by the sample standard deviation, clamped to [0.75, 3.0] inches.
 
 \subsection{HR Proxy}
-We estimate a smooth HR proxy using a logistic EV term and a Gaussian launch-angle term. ``Good launch angles'' are defined as the top 20\% of simulated launch-angle outcomes.
+Exit velocity alone does not determine home runs---launch angle matters critically. We estimate an HR proxy by combining a logistic function of EV (capturing the threshold effect where balls below $\sim$95 mph rarely leave the park) with a Gaussian penalty for suboptimal launch angles. For each simulated batted ball, we sample a launch angle from the player's distribution and compute the joint HR probability. We report HR proxy conditioned on ``good launch angles,'' defined as the top 20\% of simulated launch-angle outcomes, to isolate the EV effect from launch-angle variance.
 
 \subsection{Bootstrap and Sensitivity Analyses}
 We bootstrap swings and batted balls to estimate uncertainty in hotspot inference, bat-speed calibration, and launch-angle parameters. We also sweep COR (0.49 to 0.55), the swing-speed exponent $\beta$ (0.14 to 0.22), and impact spread ($\pm20\%$).
 
 \section{Results}
 \subsection{Torpedo vs Baseline (Bootstrap CIs)}
-Table~\ref{tab:boot} shows the bootstrap median and 95\% CI for torpedo vs baseline EV changes. In mass-preserving mode, mean EV gains are about 0.1 mph and P90 gains are about 0.1--0.2 mph. In +2 oz mode, gains rise to about 0.8 mph (mean) and about 1.0 mph (P90). HR proxy changes remain effectively zero.
+Table~\ref{tab:boot} shows the bootstrap median and 95\% CI for torpedo vs baseline EV changes. In mass-preserving mode, mean EV gains are about 0.1 mph and P90 gains are about 0.1--0.2 mph. In +2 oz mode, gains rise to about 0.8 mph (mean) and about 1.0 mph (P90). HR proxy changes remain effectively zero across all players and conditions.
+
+The consistency across players is notable: despite differences in swing speeds, contact hotspots, and pitch distributions, all three hitters show nearly identical effect sizes. This suggests the torpedo design's impact is governed more by collision physics than by individual swing characteristics. The tight bootstrap confidence intervals (typically $\pm$0.02 mph for mean EV) indicate these estimates are statistically stable, though practically small.
 
 \begin{table}[H]
 \centering
@@ -116,6 +144,8 @@ Jung Hoo Lee & +2 oz & 0.78 [0.76, 0.80] & 0.97 [0.88, 1.07] & 0.000 [0.000, 0.0
 \subsection{Sensitivity Sweep}
 Table~\ref{tab:sens} summarizes ranges across COR, swing-speed exponent, and impact spread. The effect sizes remain small and do not produce HR-proxy lift.
 
+Varying the coefficient of restitution from 0.49 to 0.55 shifts EV gains modestly, as higher COR amplifies the collision efficiency benefit of the torpedo's increased effective mass. The swing-speed exponent $\beta$ has a competing effect: higher values mean the bat slows down more as MOI increases, partially offsetting the mass benefit. Across the full parameter grid, the +2 oz mode produces EV gains ranging from approximately 0.7 to 0.9 mph---meaningful in absolute terms but still insufficient to move the HR-proxy needle.
+
 \begin{table}[H]
 \centering
 \small
@@ -139,6 +169,8 @@ Jung Hoo Lee & +2 oz & [0.68, 0.88] & [0.78, 1.12] & [0.000, 0.000] \\
 \subsection{Best-Case Bulge Sweep (Upper Bound)}
 We also sweep a small grid of bulge centers, widths, and amplitudes. The best designs produce modest EV gains (Table~\ref{tab:best}), suggesting limited upside even when optimizing bulge placement.
 
+The optimal bulge locations cluster near each player's inferred hotspot, validating the hotspot-centering approach. However, even with optimized geometry, the mass-preserving designs gain less than 0.2 mph on average. The contact-rate improvements (0.4--0.5 percentage points) stem from the slightly larger barrel diameter at the bulge, but this effect is too small to meaningfully change outcomes. These upper-bound estimates confirm that the torpedo concept, as modeled here, offers marginal benefits at best.
+
 \begin{table}[H]
 \centering
 \small
@@ -160,11 +192,20 @@ Jung Hoo Lee & +2 oz & 0.84 & 1.06 & 0.74 & 0.39 \\
 \end{table}
 
 \section{Conclusion and Takeaways}
-Across three hitters and multiple robustness checks, hotspot-centered mass redistribution produces only modest EV gains and no detectable HR-proxy improvement. The results support a conservative claim: under a simplified but Statcast-calibrated model, torpedo-style bats are not a large lever for HR outcomes. If meaningful performance gains exist, they likely require mechanisms beyond mass redistribution alone (e.g., swing-path changes, grip mechanics, or non-trivial contact-physics effects).
+Across three hitters and multiple robustness checks, hotspot-centered mass redistribution produces only modest EV gains and no detectable HR-proxy improvement. The results support a conservative claim: under a simplified but Statcast-calibrated model, torpedo-style bats are not a large lever for HR outcomes.
+
+To put these numbers in context: a 0.8 mph EV gain (the +2 oz result) translates to roughly 3--4 feet of carry on a well-struck fly ball. While not negligible, this is smaller than the effect of environmental factors like altitude or temperature, and far smaller than the variance introduced by contact quality. The mass-preserving design's 0.1 mph gain is effectively undetectable in game conditions.
+
+The null result for HR-proxy is particularly striking. Even when we boost P90 EV by a full mph, the model's home-run probability does not budge. This reflects a well-known feature of HR physics: balls hit hard enough to be ``almost'' home runs are rare, and the marginal EV needed to clear the fence is large relative to the gains available from bat tuning.
+
+If meaningful performance gains from torpedo-style designs exist, they likely require mechanisms beyond mass redistribution alone. Possibilities include swing-path adaptation (hitters learning to exploit the modified sweet spot), grip and wrist mechanics that differ from the standard swing model, or contact-physics effects not captured by our 1D collision kernel. Future work could incorporate higher-fidelity bat-ball models, motion-capture swing data, or field experiments with instrumented bats to test these hypotheses.
 
 \section*{Reproducibility}
-All simulations are reproducible via the repository script:\
-\texttt{torpedo\_experiment/run\_torpedo.py} with outputs stored under \texttt{outputs/torpedo\_hotspot\_ci}. The analysis uses 2025 Statcast data accessed through \texttt{pybaseball}.
+All code, simulation results, and instructions are available at:
+\begin{center}
+\url{https://github.com/siddharthvader/torpedo_bat_experiment_code}
+\end{center}
+The repository includes the main simulation script (\texttt{run\_torpedo.py}), the \texttt{batopt} physics library, and a README with usage instructions. The analysis uses 2025 Statcast data accessed through \texttt{pybaseball}.
 
 \section*{Limitations}
 This work uses a simplified collision model, ignores bat flex and detailed ball-bat contact physics, and approximates launch angles via a swing-plane surrogate. While uncertainty analyses are included, the results should be interpreted as model-dependent and not definitive experimental proof.
